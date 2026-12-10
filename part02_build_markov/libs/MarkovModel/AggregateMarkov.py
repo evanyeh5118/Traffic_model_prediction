@@ -1,6 +1,8 @@
 import numpy as np
 import pickle
+
 from .Modeling import compute_context_aware_transition_matrix
+from .Modeling import optimal_threshold_binning_uniform_arr
 
 class AggregateMarkov:
     def __init__(self):
@@ -17,7 +19,7 @@ class AggregateMarkov:
 
     def updateAggregateModel(self, numAggregatedTraffic):
         self.numAggregatedTraffic = min(numAggregatedTraffic, self.numTraffic)
-        self.threshold = getAggregateThereshold(self.trafficTarget_actual, numAggregatedTraffic)
+        self.threshold = getAggregateThereshold(self.trafficTarget_actual, self.numTraffic, self.numAggregatedTraffic)
         self.trafficDataAggregated = aggregateFunc(self.trafficTarget_actual, self.threshold )
         self.trafficDataAggregatedEst = aggregateFunc(self.trafficTarget_predicted, self.threshold )
         self.P_vEst_given_v = estimateMatrixTrafficState(self.trafficTarget_actual, self.trafficDataAggregatedEst, self.numTraffic, self.numAggregatedTraffic)
@@ -52,23 +54,6 @@ class AggregateMarkov:
     def display(self):
         print(f"lenWindow:{self.lenWindow}\n")
 
-def computeMarkovTransition(data, K):
-    data = np.asarray(data, dtype=int)
-    if np.any(data < 0) or np.any(data >= K):
-        raise ValueError(f"All states must be in the range [0, {K-1}].")
-    
-    T_counts = np.zeros((K, K), dtype=float)
-    for i in range(len(data) - 1):
-        curr_state = data[i]
-        next_state = data[i + 1]
-        T_counts[curr_state, next_state] += 1
-    
-    row_sums = T_counts.sum(axis=1, keepdims=True)
-    with np.errstate(divide='ignore', invalid='ignore'):
-        T = T_counts / row_sums
-        T[np.isnan(T)] = 0.0
-    
-    return T
 
 def aggregateFunc(s, thresholds):
     group_class = np.zeros_like(s, dtype=int)
@@ -77,26 +62,17 @@ def aggregateFunc(s, thresholds):
 
     return group_class
 
-def getAggregateThereshold(arr, N_state):
-    # Compute the frequency distribution
-    unique_elements, counts = np.unique(arr, return_counts=True)
-    cumulative_counts = np.cumsum(counts)
-    total_count = cumulative_counts[-1]
+def getAggregateThereshold(arr, numTraffic, numAggregatedTraffic):
+    pmf, _ = getPmf(arr, numTraffic)
+    thresholds = optimal_threshold_binning_uniform_arr(pmf, numAggregatedTraffic)
+    return thresholds[1:-1]
 
-    # Determine thresholds to divide the data into N_state groups with similar distribution
-    thresholds = []
-    target_count_per_group = total_count / N_state
-
-    current_target = target_count_per_group
-    for i in range(len(cumulative_counts)):
-        if cumulative_counts[i] >= current_target:
-            thresholds.append(unique_elements[i] + 1)
-            current_target += target_count_per_group
-
-            if len(thresholds) == N_state - 1:
-                break
-
-    return thresholds
+def getPmf(arr, numElement):
+    pmf = np.ones((numElement, ))
+    for a in arr:
+        pmf[a] += 1
+    pmf = pmf/np.sum(pmf)
+    return pmf, range(numElement)
 
 
 def estimateMatrixTrafficState(v, vEst, N_v, N_vEst):
@@ -119,6 +95,6 @@ def estimateMatrixTrafficState(v, vEst, N_v, N_vEst):
     # Conditional distribution: O[v, vEst] = counts[v, vEst] / sum over v of counts[v, vEst]
     # Avoid division by zero by setting those columns with 0 sum to 0. 
     O = np.divide(counts, col_sums, where=(col_sums!=0))
-    O[:, col_sums[0]==0] = 1.0/N_v
+    O[:, col_sums[0]==0] = 1.0/N_vEst
     
     return O.T

@@ -11,37 +11,29 @@ class MdpSolver:
         self.N_markov_grouped = self.mdpKernel.N_markov_grouped
         self.N_Ax = self.mdpKernel.N_Ax
         self.N_Ay = self.mdpKernel.N_Ay
-        self.max_cost_x = params['max_cost_x']
-        self.max_cost_y = params['max_cost_y']
+        #self.max_cost_x = params['max_cost_x']
+        #self.max_cost_y = params['max_cost_y']
         self.LEN_horizon = params['LEN_horizon']
+        self.r_list_x = self.mdpKernel.r_list_x
+        self.r_list_y = self.mdpKernel.r_list_y
 
         # Build cost schedules (constant for each time t)
+        '''
         c_schdule_x = self.max_cost_x * torch.ones(
             (self.LEN_horizon,), dtype=torch.float32, device=self.device
         )
         c_schdule_y = self.max_cost_y * torch.ones(
             (self.LEN_horizon,), dtype=torch.float32, device=self.device
         )
-        
-        # Precompute these once on the GPU (avoid repeated torch.arange calls)
-        self.x_range = torch.arange(
-            self.N_Ax, dtype=torch.float32, device=self.device
-        )  # shape: [N_Ax]
-        self.y_range = torch.arange(
-            self.N_Ay, dtype=torch.float32, device=self.device
-        )  # shape: [N_Ay]
-
+        '''
+        c_schdule_x =  torch.tensor(params['c_schdule_x'], dtype=torch.float32, device=self.device)
+        c_schdule_y = torch.tensor(params['c_schdule_y'], dtype=torch.float32, device=self.device)
+        self.x_range = torch.tensor(self.r_list_x, dtype=torch.float32, device=self.device)
+        self.y_range = torch.tensor(self.r_list_y, dtype=torch.float32, device=self.device)
         # Initialize and move transition/loss arrays to GPU
         self.initialize()
         self.updateCost(c_schdule_x, c_schdule_y)
-
-        # For convenience, permute T_torch once so we don’t do it inside the loop
-        # T_torch shape was [N_markov, N_Ax, N_Ay, N_markov]
-        # after permute => [N_markov, N_Ax, N_Ay, N_markov] => no change?
-        # If you need (s, x, y, s') => (s, x, y, s'), it might already match.
-        # If your code used T_4d = self.T_torch.permute(0,2,3,1), adapt here:
         self.T_4d = self.T_torch.permute(0, 2, 3, 1)
-        # => shape [N_markov, N_Ax, N_Ay, N_markov]
 
     def initialize(self):
         # Precompute E_torch for the external loss E[s, x, y]
@@ -64,8 +56,9 @@ class MdpSolver:
 
     def getRewardsAndCosts(self, t, s, x, y):
         traffic, AoS = self.mdpKernel.fromMarkovVariableToStates(s)
-        u = self.mdpKernel.utilityTable[traffic, x, y]
-        (cx, cy) = (self.c_schdule_x[t]*x, self.c_schdule_y[t]*y)
+        #u = self.mdpKernel.utilityTable[traffic, x, y]
+        u = self.mdpKernel.serveRateTable[traffic, x, y]
+        (cx, cy) = (self.c_schdule_x[t]*self.r_list_x[x], self.c_schdule_y[t]*self.r_list_y[y])
         return (u, AoS, cx.cpu().detach().numpy(), cy.cpu().detach().numpy())
 
     def updateCost(self, c_schdule_x, c_schdule_y):

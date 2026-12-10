@@ -16,6 +16,8 @@ class MdpKernel:
         self.N_Ay = params['N_Ay']
         self.max_Ax = params['max_Ax']
         self.max_Ay = params['max_Ay']
+        self.min_Ax = params['min_Ax']
+        self.min_Ay = params['min_Ay']
         self.max_cost_x = params['max_cost_x']
         self.max_cost_y = params['max_cost_y']
         self.utility_ref = params['utility_ref']
@@ -31,6 +33,7 @@ class MdpKernel:
         self.c_schdule_x = []
         self.c_schdule_y = []
         self.utilityTable = []
+        self.serveRateTable = []
         self.costTable = []
         self.mdp_trans = [] #(self.N_markov, self.N_markov, self.N_Ax, self.N_Ay)
         self.mdp_obv = []   #(self.N_markov, self.N_markov_grouped)
@@ -41,22 +44,35 @@ class MdpKernel:
 
     def initialize(self):
         self.buildUtilityTable()
+        self.buildServeRateTable()
         self.setMdpTrans()
         self.setMdpObv()
        
     def buildUtilityTable(self):
-        r_params = (self.max_Ax, self.N_Ax, self.max_Ay, self.N_Ay)
+        r_params = (self.min_Ax, self.max_Ax, self.N_Ax, self.min_Ay, self.max_Ay, self.N_Ay)
         #Note that createUtilityTable only cosider the pacekt in [1, MAX_arrival_packet]
         #We add the case pacekt=0 manually, ane define the utility is always 1 no matter how much resource is allocated 
         self._utilityTable, self.r_list_x, self.r_list_y = createUtilityTable(
             self.MAX_arrival_packet, r_list_mixed=r_params)
-        self.utilityTable = np.ones((1, self.N_Ax, self.N_Ay))
+        self.utilityTable = np.zeros((1, self.N_Ax, self.N_Ay))
         self.utilityTable = np.concatenate((self.utilityTable, self._utilityTable), axis=0)
+
+    def buildServeRateTable(self):
+        print(self.N_traffic)
+        self.serveRateTable = np.zeros((self.N_traffic, self.N_Ax, self.N_Ay))
+        for traffic in range(self.N_traffic):
+            for x in range(self.N_Ax):
+                for y in range(self.N_Ay):
+                    if traffic == 0:
+                        self.serveRateTable[traffic, x, y] = 1.0
+                    else:
+                        self.serveRateTable[traffic, x, y] = self.computeServeRateHelper(self.utilityTable, traffic, x, y)
 
     def lossFunction(self, s, x, y):
         traffic, aos, = self.fromMarkovVariableToStates(s)
         #The AoS is in [0, self.AoS_th] --> self.N_aos
-        retval = self.utility_weight*(1-self.utilityTable[traffic, x, y]) + ((self.gamma**(aos) - 1)/(self.gamma - 1))
+        #retval = self.utility_weight*(1-self.utilityTable[traffic, x, y]) + ((self.gamma**(aos) - 1)/(self.gamma - 1))
+        retval = self.utility_weight*(1-self.serveRateTable[traffic, x, y]) + ((self.gamma**(aos) - 1)/(self.gamma - 1))
         return retval
     #self.utilityTable[s, x, y] + lagrange_lambda*self.costFunction(t, x, y)
     
@@ -72,8 +88,8 @@ class MdpKernel:
         traffic_next, aos_next = self.fromMarkovVariableToStates(s_next)
         if aos_next - aos > 1:
             return 0
-        u = self.utilityTable[traffic, x, y]
-        #print(f"u_ref:{self.utility_ref}, u: {u}, aos:{aos}, aos_next:{aos_next}")
+        #u = self.utilityTable[traffic, x, y]
+        u = self.serveRateTable[traffic, x, y]
         if u >= self.utility_ref:
             if aos_next == 0:
                 return self.T_traffic[traffic,traffic_next]
@@ -121,3 +137,16 @@ class MdpKernel:
         if (idx_traffic >= self.N_traffic) or (idx_AoS >= self.N_aos):
             raise ValueError("States out of bound") 
         return idx_traffic*self.N_aos + idx_AoS
+    
+    def computeServeRateHelper(self, utilityTable, packetArrival, x_i, y_i):
+        packetIdx = packetArrival
+        pr = np.array([
+            1.0-utilityTable[0,x_i,y_i], 
+            *[utilityTable[i,x_i,y_i] - utilityTable[i+1,x_i,y_i] for i in range(packetIdx)],
+            utilityTable[packetIdx,x_i,y_i]
+        ])
+        serveRate = 0
+        # pr : [0~packetArrival]
+        for i in range(len(pr)):
+            serveRate += pr[i] * i/packetArrival
+        return serveRate

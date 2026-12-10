@@ -9,6 +9,12 @@ def discretizedTraffic(data):
         outputs.append(np.round(d))
     return np.array(outputs).astype(int)
 
+def float_to_str_replace_dot(value):
+    """
+    Convert a float to a string and replace '.' with '_'.
+    Example: 0.01 -> '0_01'
+    """
+    return str(value).replace('.', '_')
 
 def encode_float_filename(number: float) -> str:
     """

@@ -16,7 +16,7 @@ from .MdpSolver import MdpSolverTorchInterface
 "trafficDataAggregated":self.trafficDataAggregated,
 "trafficDataAggregatedEst":self.trafficDataAggregatedEst
 '''
-
+'''
 def defaultMdpParams(aggregatedMdpModel):
     mdp_params = {}
     mdp_params['LEN_horizon'] = 50
@@ -37,12 +37,11 @@ def defaultMdpParams(aggregatedMdpModel):
     mdp_params['max_cost_y'] = mdp_params['max_cost_y']/mdp_params['B']
     
     return mdp_params
-
+'''
 def optimizeMixedTimePolicy(aggregatedMdpModel, trainPrams, mdpParams=None, verbose=False):
+    #if mdpParams is None:
+    #    mdpParams = defaultMdpParams(aggregatedMdpModel)
     trafficData = aggregatedMdpModel['trafficData']
-    if mdpParams is None:
-        mdpParams = defaultMdpParams(aggregatedMdpModel)
-    
     mdpParams['aggregate_thresholds'] = aggregatedMdpModel['thereshold']
     mdpParams['N_traffic'] = aggregatedMdpModel['numTraffic']
     mdpParams['N_traffic_grouped'] = aggregatedMdpModel['numAggregatedTraffic']
@@ -51,7 +50,7 @@ def optimizeMixedTimePolicy(aggregatedMdpModel, trainPrams, mdpParams=None, verb
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     mdpSolverTorch = MdpSolverTorchInterface(mdpParams, device).to(device)
-
+    
     initialD = getInitialDistribution(trafficData, mdpSolverTorch.N_markov, mdpParams['N_traffic'])
     mdpSolverTorchOpt, J_history, J_r_history, J_c_history, lambda_history = optimizationPolicy(
         mdpSolverTorch, initialD, trainPrams, verbose=verbose)
